@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Hospital Readmission Predictor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: Arial;
+            background: #f4f6f9;
+            padding: 20px;
+        }
+        .container {
+            max-width: 900px;
+            margin: auto;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            margin-top: 20px;
+            border-radius: 10px;
+            box-shadow: 0px 2px 8px rgba(0,0,0,0.1);
+        }
+        input, select, button {
+            width: 100%;
+            padding: 10px;
+            margin: 8px 0;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+        .result {
+            font-size: 20px;
+            font-weight: bold;
+        }
+        table {
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 8px;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <h2>🏥 Hospital Readmission Prediction</h2>
+
+    <!-- FORM -->
+    <div class="card">
+        <h3>Enter Patient Details</h3>
+
+        <select id="age">
+            <option>[50-60)</option>
+            <option>[60-70)</option>
+            <option>[70-80)</option>
+        </select>
+
+        <select id="gender">
+            <option>Male</option>
+            <option>Female</option>
+        </select>
+
+        <input type="number" id="num_medications" placeholder="Number of Medications">
+        <input type="number" id="num_lab_procedures" placeholder="Lab Procedures">
+        <input type="number" id="number_inpatient" placeholder="Prior Visits">
+
+        <input type="text" id="diag_1" placeholder="Diagnosis Code (e.g., 250.83)">
+
+        <select id="A1Cresult">
+            <option>None</option>
+            <option>Norm</option>
+            <option>>7</option>
+            <option>>8</option>
+        </select>
+
+        <button onclick="predict()">Predict</button>
+    </div>
+
+    <!-- RESULT -->
+    <div class="card">
+        <h3>Prediction Result</h3>
+        <p class="result" id="result"></p>
+        <p id="confidence"></p>
+    </div>
+
+    <!-- PIE CHART -->
+    <div class="card">
+        <h3>Risk Distribution</h3>
+        <canvas id="pieChart"></canvas>
+    </div>
+
+    <!-- LINE CHART -->
+    <div class="card">
+        <h3>Prediction History</h3>
+        <canvas id="lineChart"></canvas>
+    </div>
+
+    <!-- TABLE -->
+    <div class="card">
+        <h3>Patient History Table</h3>
+        <table border="1" width="100%" id="historyTable">
+            <thead>
+                <tr>
+                    <th>Age</th>
+                    <th>Gender</th>
+                    <th>Prediction</th>
+                    <th>Confidence</th>
+                    <th>Time</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+</div>
+
+<script>
+let pieChartInstance = null;
+let lineChartInstance = null;
+
+async function predict() {
+
+    const data = {
+        age: document.getElementById("age").value,
+        gender: document.getElementById("gender").value,
+        num_medications: parseInt(document.getElementById("num_medications").value),
+        num_lab_procedures: parseInt(document.getElementById("num_lab_procedures").value),
+        number_inpatient: parseInt(document.getElementById("number_inpatient").value),
+        diag_1: document.getElementById("diag_1").value,
+        A1Cresult: document.getElementById("A1Cresult").value
+    };
+
+    const res = await fetch('/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    });
+
+    const result = await res.json();
+
+    document.getElementById("result").innerText = "Risk: " + result.prediction;
+    document.getElementById("result").style.color = result.prediction === "High Risk" ? "red" : "green";
+
+    document.getElementById("confidence").innerText = "Confidence: " + result.confidence + "%";
+
+    drawPie(result.confidence);
+    loadHistory();
+}
+
+function drawPie(confidence) {
+    if (pieChartInstance) {
+        pieChartInstance.destroy();
+    }
+
+    pieChartInstance = new Chart(document.getElementById("pieChart"), {
+        type: 'doughnut',
+        data: {
+            labels: ["Risk", "Safe"],
+            datasets: [{
+                data: [confidence, 100 - confidence]
+            }]
+        }
+    });
+}
+
+async function loadHistory() {
+    const res = await fetch('/history');
+    const data = await res.json();
+
+    const tableBody = document.querySelector("#historyTable tbody");
+    tableBody.innerHTML = "";
+
+    const labels = [];
+    const values = [];
+
+    data.forEach((d, i) => {
+        labels.push("Case " + (i + 1));
+        values.push(d.confidence);
+
+        const row = `
+            <tr>
+                <td>${d.age}</td>
+                <td>${d.gender}</td>
+                <td style="color:${d.prediction === 'High Risk' ? 'red' : 'green'}">
+                    ${d.prediction}
+                </td>
+                <td>${d.confidence.toFixed(2)}%</td>
+                <td>${d.time}</td>
+            </tr>
+        `;
+        tableBody.innerHTML += row;
+    });
+
+    if (lineChartInstance) {
+        lineChartInstance.destroy();
+    }
+
+    lineChartInstance = new Chart(document.getElementById("lineChart"), {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: "Confidence",
+                data: values
+            }]
+        }
+    });
+}
+
+// Auto load history when page opens
+window.onload = loadHistory;
+</script>
+
+</body>
+</html>
